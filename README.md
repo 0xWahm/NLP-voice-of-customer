@@ -19,17 +19,17 @@ Naive Bayes, Logistic Regression, SVM (LinearSVC), FastText, bidirectional LSTM 
 All are evaluated on the same untouched test set with the same metrics (`evaluate.py`). Tuning uses cross-validation or a validation split on the training data only.
 
 ## Results
-Fill from the Model Comparison page.
+Macro-averaged metrics on the 9,600-complaint test set.
 
-| Model | Accuracy | Macro F1 |
-|---|---|---|
-| Naive Bayes | | |
-| Logistic Regression | | |
-| SVM | | |
-| FastText | | |
-| LSTM | | |
+| Model | Accuracy | Precision | Recall | F1 | Training time |
+|---|---|---|---|---|---|
+| SVM | 88.80% | 88.78% | 88.80% | 88.79% | 3.34 s |
+| Logistic Regression | 88.72% | 88.71% | 88.72% | 88.71% | 2.05 s |
+| FastText | 87.92% | 87.91% | 87.92% | 87.91% | 10.82 s |
+| LSTM | 86.36% | 86.55% | 86.36% | 86.32% | 863.32 s |
+| Naive Bayes | 83.74% | 83.88% | 83.74% | 83.60% | 0.02 s |
 
-All models stop at about 89%. Most errors are between Credit Reporting and Debt Collection, because many complaints mention both, so the limit comes from overlapping labels rather than the model.
+The linear models (SVM, Logistic Regression) are the best trade-off between accuracy and speed. The best models stop at about 89%: most errors are between Credit Reporting and Debt Collection, because many complaints mention both, so the limit comes from overlapping labels rather than the model.
 
 ## Run it
 ```
