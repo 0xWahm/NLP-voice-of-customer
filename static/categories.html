@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Complaint Categories</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header id="nav"></header>
+
+  <main class="container rise">
+    <h1 class="page-title"><span class="grad-text">Complaint Categories</span></h1>
+    <p class="lead">The four categories the models predict, and the groups of similar complaints found by clustering.</p>
+
+    <div id="error" class="notice err hidden"></div>
+
+    <h2 class="section-title" style="margin-top:8px">The four categories</h2>
+    <section class="grid g2" id="classes"></section>
+
+    <h2 class="section-title">Groups of similar complaints</h2>
+    <p class="muted">These groups were found with K-Means clustering on the TF-IDF vectors of the training complaints, without using the category labels. A group can mix categories, which shows where categories overlap.</p>
+    <section class="grid g2 mt" id="clusters"></section>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <script src="/static/common.js"></script>
+  <script>
+    const DESCRIPTIONS = {
+      "Bank Account": "Problems with checking and savings accounts: managing the account, fees, deposits, closures and access to money.",
+      "Credit Card": "Problems with credit cards: disputed purchases, fees and interest, getting a card and closing an account.",
+      "Credit Reporting": "Problems with credit reports and credit repair: incorrect information, disputes and improper use of a report.",
+      "Debt Collection": "Problems with debt collection: debts that are not owed, written notices, communication tactics and validation requests."
+    };
+
+    function renderClasses(stats) {
+      document.getElementById("classes").innerHTML = stats.classes.map(function (name) {
+        const color = classColor(name);
+        const issues = stats.issues_by_class[name] || [];
+        const max = issues.length ? issues[0].count : 1;
+
+        return '<div class="card hover">' +
+          tag(name) +
+          '<p class="mt" style="margin-top:12px">' + esc(DESCRIPTIONS[name] || "") + "</p>" +
+          '<p class="small mt">' + stats.class_counts[name].toLocaleString() + " complaints · about " +
+          Math.round(stats.avg_words[name]) + " words each</p>" +
+          '<h3 class="small muted mt" style="margin-bottom:0">Most common CFPB issues</h3>' +
+          issues.map(function (i) { return issueBar(i.issue, i.count, max, color); }).join("") +
+          '<h3 class="small muted mt" style="margin-bottom:4px">Distinctive words</h3>' +
+          (stats.top_terms[name] || []).map(function (t) { return '<span class="term">' + esc(t) + "</span>"; }).join("") +
+          "</div>";
+      }).join("");
+    }
+
+    function renderClusters(clusters) {
+      document.getElementById("clusters").innerHTML = clusters.map(function (c, index) {
+        const mix = Object.entries(c.class_counts).map(function (e) {
+          return '<span style="width:' + (e[1] / c.size * 100) + "%;background:" + classColor(e[0]) + '" title="' +
+            esc(e[0]) + ": " + e[1] + '"></span>';
+        }).join("");
+
+        const legend = Object.entries(c.class_counts).map(function (e) {
+          return tag(e[0]).replace("</span>", " " + Math.round(e[1] / c.size * 100) + "%</span>");
+        }).join("");
+
+        return '<div class="card hover">' +
+          '<p class="muted small" style="margin:0">Group ' + (index + 1) + " · " + c.size.toLocaleString() +
+          " complaints (" + c.percent.toFixed(1) + "%)</p>" +
+          '<h3 style="margin-top:4px">' + esc(c.label) + "</h3>" +
+          '<div class="stack">' + mix + "</div>" +
+          '<div class="legend">' + legend + "</div>" +
+          '<div class="mt">' + c.terms.map(function (t) { return '<span class="term">' + esc(t) + "</span>"; }).join("") + "</div>" +
+          c.examples.map(function (x) { return '<div class="quote">' + esc(x) + "...</div>"; }).join("") +
+          "</div>";
+      }).join("");
+    }
+
+    Promise.allSettled([getJSON("/api/stats"), getJSON("/api/clusters")]).then(function (out) {
+      const errorBox = document.getElementById("error");
+
+      if (out[0].status === "fulfilled") {
+        renderClasses(out[0].value);
+      } else {
+        errorBox.textContent = "Category data is missing. Run python build_analysis.py once, then reload.";
+        errorBox.classList.remove("hidden");
+      }
+
+      if (out[1].status === "fulfilled") {
+        renderClusters(out[1].value);
+      }
+
+      animateBars();
+    });
+  </script>
+</body>
+</html>

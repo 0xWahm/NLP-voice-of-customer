@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+
+# generated files
+processed/
+models/
+results/
+analysis/
+errors.csv
+train_fasttext.txt
+test_fasttext.txt
+fasttext_model.bin
+
+# data
+train.csv
+test.csv
+*.zip

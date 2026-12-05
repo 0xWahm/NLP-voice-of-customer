@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dataset and Methodology</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header id="nav"></header>
+
+  <main class="container narrow rise prose">
+    <h1 class="page-title"><span class="grad-text">Dataset &amp; Methodology</span></h1>
+    <p class="lead">What data we used, how we prepared it, and how the models were trained and compared.</p>
+
+    <h2>The dataset</h2>
+    <p>
+      The data comes from the CFPB Consumer Complaint Database, the narratives archive, export covering September 2023
+      through March 2024
+      (<a href="https://www.consumerfinance.gov/foia-requests/foia-electronic-reading-room/cfpb-consumer-complaint-database-narratives-archive/" target="_blank" rel="noopener">source</a>).
+      Each complaint has a written description of what happened (the narrative) and the financial product the consumer chose when filing it.
+      Only about a third of complaints include a narrative, because consumers had to opt in to share it.
+    </p>
+
+    <div class="card">
+      <h3>From the full file to the final dataset</h3>
+      <div class="bar-row"><span class="bar-label">All complaints</span><div class="bar-track"><div class="bar-fill" data-w="100" style="--c:#22d3ee"></div></div><span class="bar-value">945,532</span></div>
+      <div class="bar-row"><span class="bar-label">With a narrative</span><div class="bar-track"><div class="bar-fill" data-w="33.7" style="--c:#8b5cf6"></div></div><span class="bar-value">318,804</span></div>
+      <div class="bar-row"><span class="bar-label">Four chosen products</span><div class="bar-track"><div class="bar-fill" data-w="30.7" style="--c:#f472b6"></div></div><span class="bar-value">290,188</span></div>
+      <div class="bar-row"><span class="bar-label">Balanced sample</span><div class="bar-track"><div class="bar-fill" data-w="5.1" style="--c:#fbbf24"></div></div><span class="bar-value">48,000</span></div>
+    </div>
+
+    <h2>Categories and balancing</h2>
+    <p>The models predict the financial product, in four categories:</p>
+    <p>
+      <span class="tag" style="--c:#fbbf24">Credit Reporting</span>
+      <span class="tag" style="--c:#f472b6">Debt Collection</span>
+      <span class="tag" style="--c:#8b5cf6">Credit Card</span>
+      <span class="tag" style="--c:#22d3ee">Bank Account</span>
+    </p>
+    <p>
+      The categories were very uneven in the source file: Credit Reporting had 226,564 narratives, Debt Collection 26,896,
+      Credit Card 21,409 and Bank Account 15,319. A model trained on that would learn to guess Credit Reporting most of the time,
+      so we sampled 12,000 complaints from each category, giving 48,000 in total.
+    </p>
+
+    <h2>Train and test split</h2>
+    <p>
+      The data was split 80/20 with the categories evenly represented in both parts: 38,400 complaints for training
+      (9,600 per category) and 9,600 for testing (2,400 per category). The split is fixed, so every model is trained and
+      tested on exactly the same complaints. Any tuning used cross-validation or a validation set taken from the training data only.
+      The test set was used once per model, for the final score.
+    </p>
+
+    <h2>Preprocessing</h2>
+    <ul>
+      <li>Lowercase the text.</li>
+      <li>Remove the CFPB redaction marks (XXXX), links, numbers and punctuation.</li>
+      <li>Remove common English words (stopwords) and very short words.</li>
+      <li>Lemmatize: reduce each word to its base form ("fees" becomes "fee").</li>
+      <li>For the classic models: TF-IDF with 20,000 features, single words and two-word phrases, fitted on the training set only.</li>
+      <li>For the neural models: the cleaned words are turned into numeric sequences instead.</li>
+    </ul>
+
+    <h2>Models</h2>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Model</th><th>Input</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Naive Bayes</td><td>TF-IDF</td><td>Smoothing value chosen with 3-fold cross-validation</td></tr>
+            <tr><td>Logistic Regression</td><td>TF-IDF</td><td>Linear classifier, regularization chosen with 3-fold cross-validation</td></tr>
+            <tr><td>SVM</td><td>TF-IDF</td><td>Linear SVM, regularization chosen with 3-fold cross-validation</td></tr>
+            <tr><td>FastText</td><td>Lowercase text</td><td>FastText library: embeddings of words and two-word phrases are averaged, then classified (25 epochs, learning rate 0.5, 100 dimensions)</td></tr>
+            <tr><td>LSTM</td><td>Word sequences</td><td>Bidirectional, up to 150 words per complaint, best epoch chosen on a validation split</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <h2>Evaluation</h2>
+    <ul>
+      <li><strong>Accuracy:</strong> the share of test complaints placed in the right category.</li>
+      <li><strong>Precision, recall and F1-score:</strong> macro averages, so each category counts equally.</li>
+      <li><strong>Confusion matrix:</strong> shows which categories get mixed up.</li>
+      <li><strong>Training time:</strong> the time to fit the final model. It depends on the computer used.</li>
+    </ul>
+    <p>
+      Results for every model are on the <a href="/comparison">Model Comparison</a> page.
+    </p>
+
+    <h2>Limitations</h2>
+    <ul>
+      <li>
+        <strong>The labels overlap.</strong> A category is the product the consumer chose, and many complaints fit more than one.
+        In an error analysis of the SVM, 1,071 of the 9,600 test complaints were misclassified, and the most common confusion was between
+        Debt Collection and Credit Reporting (391 mistakes). A manual look at a small sample of mistakes suggested that many come from
+        ambiguous complaints or labels that do not match the text, so accuracy near 89% reflects the labels as much as the models.
+      </li>
+      <li><strong>The data is a snapshot.</strong> It covers complaints with narratives from September 2023 to March 2024, because the CFPB stopped publishing narratives in August 2026.</li>
+      <li><strong>Confidence scores are relative.</strong> They show how the model ranks the categories, but they are not calibrated probabilities.</li>
+      <li><strong>One split.</strong> Results come from a single train and test split, so small differences between models should not be over-interpreted.</li>
+    </ul>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <script src="/static/common.js"></script>
+  <script>animateBars();</script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Analytics Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header id="nav"></header>
+
+  <main class="container rise">
+    <h1 class="page-title"><span class="grad-text">Analytics Dashboard</span></h1>
+    <p class="lead">The most frequent problems in the data and how the complaints are spread across categories.</p>
+
+    <div id="error" class="notice err hidden"></div>
+
+    <section class="grid g4">
+      <div class="card stat"><div class="num grad-text" id="kRecords">-</div><div class="label">Complaints used</div></div>
+      <div class="card stat"><div class="num grad-text" id="kTrain">-</div><div class="label">Train / test split</div></div>
+      <div class="card stat"><div class="num grad-text" id="kModels">-</div><div class="label">Models compared</div></div>
+      <div class="card stat"><div class="num grad-text" id="kBest">-</div><div class="label" id="kBestLabel">Best accuracy</div></div>
+    </section>
+
+    <h2 class="section-title">Most frequent problems</h2>
+    <section class="card">
+      <h3>Top 10 CFPB issues, by category</h3>
+      <p class="muted small">Issues that are spread across several colors show where categories overlap. That is where the models make most of their mistakes.</p>
+      <div class="chart-box tall"><canvas id="issuesChart"></canvas></div>
+    </section>
+
+    <h2 class="section-title">Category shares</h2>
+    <section class="grid g2">
+      <div class="card">
+        <h3>Source data, before balancing</h3>
+        <p class="muted small">Complaints with a written narrative in the source file.</p>
+        <div class="chart-box"><canvas id="sourceChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Dataset used for training</h3>
+        <p class="muted small">Balanced on purpose: 12,000 complaints per category.</p>
+        <div class="chart-box"><canvas id="balancedChart"></canvas></div>
+      </div>
+    </section>
+
+    <h2 class="section-title">Complaint length</h2>
+    <section class="card">
+      <h3>Average words per complaint</h3>
+      <div class="chart-box"><canvas id="lengthChart"></canvas></div>
+    </section>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/static/common.js"></script>
+  <script>
+    function set(id, value) {
+      document.getElementById(id).textContent = value;
+    }
+
+    function shorten(label, max) {
+      return label.length > max ? label.slice(0, max - 2) + "…" : label;
+    }
+
+    async function load() {
+      let stats;
+      try {
+        stats = await getJSON("/api/stats");
+      } catch (e) {
+        const box = document.getElementById("error");
+        box.textContent = "Dashboard data is missing. Run python build_analysis.py once, then reload.";
+        box.classList.remove("hidden");
+        return;
+      }
+
+      let results = [];
+      try {
+        results = await getJSON("/api/results");
+      } catch (e) {}
+
+      setupCharts();
+
+      set("kRecords", stats.total.toLocaleString());
+      set("kTrain", stats.train.toLocaleString() + " / " + stats.test.toLocaleString());
+      if (results.length) {
+        const best = results.slice().sort(function (a, b) { return b.accuracy - a.accuracy; })[0];
+        set("kModels", results.length);
+        set("kBest", pct(best.accuracy));
+        set("kBestLabel", "Best accuracy (" + modelName(best.model) + ")");
+      }
+
+      const classes = stats.classes;
+      const colors = classes.map(classColor);
+
+      // Top issues, stacked by category
+      new Chart(document.getElementById("issuesChart"), {
+        type: "bar",
+        data: {
+          labels: stats.top_issues.map(function (i) { return i.issue; }),
+          datasets: classes.map(function (c) {
+            return {
+              label: c,
+              data: stats.top_issues.map(function (i) { return i.by_class[c] || 0; }),
+              backgroundColor: classColor(c)
+            };
+          })
+        },
+        options: {
+          indexAxis: "y",
+          maintainAspectRatio: false,
+          scales: {
+            x: { stacked: true },
+            y: {
+              stacked: true,
+              ticks: {
+                callback: function (value) { return shorten(this.getLabelForValue(value), 38); }
+              }
+            }
+          },
+          plugins: { legend: { position: "bottom" } }
+        }
+      });
+
+      // Source data before balancing
+      const sourceNames = Object.keys(stats.source_counts);
+      new Chart(document.getElementById("sourceChart"), {
+        type: "bar",
+        data: {
+          labels: sourceNames,
+          datasets: [{
+            data: sourceNames.map(function (n) { return stats.source_counts[n]; }),
+            backgroundColor: sourceNames.map(classColor),
+            borderRadius: 8
+          }]
+        },
+        options: { maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+
+      // Balanced dataset
+      new Chart(document.getElementById("balancedChart"), {
+        type: "doughnut",
+        data: {
+          labels: classes,
+          datasets: [{
+            data: classes.map(function (c) { return stats.class_counts[c]; }),
+            backgroundColor: colors,
+            borderColor: "#0a0e1f",
+            borderWidth: 3
+          }]
+        },
+        options: { maintainAspectRatio: false, cutout: "62%", plugins: { legend: { position: "bottom" } } }
+      });
+
+      // Average length
+      new Chart(document.getElementById("lengthChart"), {
+        type: "bar",
+        data: {
+          labels: classes,
+          datasets: [{
+            data: classes.map(function (c) { return stats.avg_words[c]; }),
+            backgroundColor: colors,
+            borderRadius: 8
+          }]
+        },
+        options: { maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+
+    load();
+  </script>
+</body>
+</html>

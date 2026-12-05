@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Complaint Analyzer</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header id="nav"></header>
+
+  <main class="container narrow rise">
+    <h1 class="page-title"><span class="grad-text">Complaint Analyzer</span></h1>
+    <p class="lead">Paste a customer complaint and the model will tell you which category it belongs to.</p>
+
+    <section class="card">
+      <label for="text">Complaint</label>
+      <textarea id="text" rows="6" placeholder="Type or paste a complaint here..."></textarea>
+
+      <div class="examples">
+        <span>Try an example:</span>
+        <button class="chip" data-text="A collector keeps calling me about a debt I do not owe.">Debt collection</button>
+        <button class="chip" data-text="There is an incorrect late payment on my credit report and the bureau will not fix it.">Credit reporting</button>
+        <button class="chip" data-text="I was charged for a purchase I never made on my credit card.">Credit card</button>
+        <button class="chip" data-text="My checking account was closed without notice and I cannot access my money.">Bank account</button>
+      </div>
+
+      <div class="row">
+        <div class="grow">
+          <label for="model">Model</label>
+          <select id="model"></select>
+        </div>
+        <button id="analyze" class="btn">Analyze</button>
+        <button id="compare" class="btn ghost">Compare all models</button>
+      </div>
+    </section>
+
+    <div id="error" class="notice err hidden"></div>
+
+    <section id="result" class="card mt hidden">
+      <p class="muted small" style="margin:0">Predicted category</p>
+      <h2 class="result-title" id="category"></h2>
+      <p class="muted" id="confidence"></p>
+      <div id="bars"></div>
+      <p class="muted small mt">Confidence scores are relative scores from the model, not exact probabilities.</p>
+    </section>
+
+    <section id="compareBox" class="card mt hidden">
+      <h3>All models</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Model</th><th>Category</th><th class="num">Confidence</th></tr>
+          </thead>
+          <tbody id="compareRows"></tbody>
+        </table>
+      </div>
+      <p class="muted small mt" id="agreement"></p>
+    </section>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <script src="/static/common.js"></script>
+  <script>
+    const textBox = document.getElementById("text");
+    const modelSelect = document.getElementById("model");
+    const analyzeButton = document.getElementById("analyze");
+    const compareButton = document.getElementById("compare");
+    const errorBox = document.getElementById("error");
+    const resultBox = document.getElementById("result");
+    const compareBox = document.getElementById("compareBox");
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.classList.remove("hidden");
+      resultBox.classList.add("hidden");
+      compareBox.classList.add("hidden");
+    }
+
+    async function predict(text, model) {
+      let res;
+      try {
+        res = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text, model: model })
+        });
+      } catch (e) {
+        throw new Error("Could not reach the server.");
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Something went wrong.");
+      }
+      return data;
+    }
+
+    function showResult(data) {
+      errorBox.classList.add("hidden");
+      compareBox.classList.add("hidden");
+
+      const title = document.getElementById("category");
+      title.textContent = data.category;
+      title.style.color = classColor(data.category);
+
+      document.getElementById("confidence").textContent =
+        "Confidence score: " + pct(data.confidence) + " · " + modelName(data.model);
+
+      let html = "";
+      Object.entries(data.scores).forEach(function (entry) {
+        html += bar(entry[0], entry[1], 1, classColor(entry[0]), pct(entry[1]));
+      });
+      document.getElementById("bars").innerHTML = html;
+
+      resultBox.classList.remove("hidden");
+      animateBars();
+    }
+
+    function showComparison(all) {
+      errorBox.classList.add("hidden");
+      resultBox.classList.add("hidden");
+
+      document.getElementById("compareRows").innerHTML = all.map(function (d) {
+        return "<tr><td>" + esc(modelName(d.model)) + "</td><td>" + tag(d.category) +
+          '</td><td class="num">' + pct(d.confidence) + "</td></tr>";
+      }).join("");
+
+      const categories = new Set(all.map(function (d) { return d.category; }));
+      document.getElementById("agreement").textContent = categories.size === 1
+        ? "All " + all.length + " models agree on this category."
+        : "The models disagree. This complaint may fit more than one category.";
+
+      compareBox.classList.remove("hidden");
+    }
+
+    async function run(button, label, work) {
+      const text = textBox.value.trim();
+      if (!text) {
+        showError("Please enter a complaint first.");
+        return;
+      }
+
+      analyzeButton.disabled = true;
+      compareButton.disabled = true;
+      button.textContent = "Working...";
+
+      try {
+        await work(text);
+      } catch (e) {
+        showError(e.message);
+      } finally {
+        analyzeButton.disabled = false;
+        compareButton.disabled = false;
+        button.textContent = label;
+      }
+    }
+
+    analyzeButton.addEventListener("click", function () {
+      run(analyzeButton, "Analyze", async function (text) {
+        showResult(await predict(text, modelSelect.value));
+      });
+    });
+
+    compareButton.addEventListener("click", function () {
+      run(compareButton, "Compare all models", async function (text) {
+        const names = Array.from(modelSelect.options).map(function (o) { return o.value; });
+        showComparison(await Promise.all(names.map(function (n) { return predict(text, n); })));
+      });
+    });
+
+    document.querySelectorAll(".chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        textBox.value = chip.dataset.text;
+        textBox.focus();
+      });
+    });
+
+    async function loadModels() {
+      try {
+        const models = await getJSON("/api/models");
+
+        if (models.length === 0) {
+          showError("No models are available on the server yet.");
+          analyzeButton.disabled = true;
+          compareButton.disabled = true;
+          return;
+        }
+
+        models.forEach(function (name) {
+          const option = document.createElement("option");
+          option.value = name;
+          option.textContent = modelName(name);
+          modelSelect.appendChild(option);
+        });
+      } catch (e) {
+        showError("Could not reach the server.");
+        analyzeButton.disabled = true;
+        compareButton.disabled = true;
+      }
+    }
+
+    loadModels();
+  </script>
+</body>
+</html>

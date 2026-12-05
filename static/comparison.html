@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model Comparison</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header id="nav"></header>
+
+  <main class="container rise">
+    <h1 class="page-title"><span class="grad-text">Model Comparison</span></h1>
+    <p class="lead">Every model is trained on the same training data and scored on the same test set.</p>
+
+    <div id="empty" class="notice hidden">No results yet. Run a model file to create its results/*.json file, then reload.</div>
+
+    <div id="content" class="hidden">
+      <section class="card winner" id="winner"></section>
+
+      <h2 class="section-title">Results table</h2>
+      <section class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Model</th>
+                <th class="num">Accuracy</th><th class="num">Precision</th>
+                <th class="num">Recall</th><th class="num">F1-Score</th>
+                <th class="num">Training time</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p class="muted small mt">Precision, recall and F1 are macro averages over the four categories. Green marks the best value in each column.</p>
+      </section>
+
+      <h2 class="section-title">Charts</h2>
+      <section class="grid g2">
+        <div class="card">
+          <h3>Scores</h3>
+          <p class="muted small" id="axisNote"></p>
+          <div class="chart-box"><canvas id="scoresChart"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Training time (seconds)</h3>
+          <p class="muted small">Logarithmic scale, because the differences are very large.</p>
+          <div class="chart-box"><canvas id="timeChart"></canvas></div>
+        </div>
+      </section>
+
+      <h2 class="section-title">Confusion matrix</h2>
+      <section class="card">
+        <div class="row">
+          <div class="grow" style="max-width:260px">
+            <label for="matrixModel">Model</label>
+            <select id="matrixModel"></select>
+          </div>
+        </div>
+        <p class="muted small mt">Rows are the true category and columns are the predicted one. Green cells are correct predictions, and pink cells are mistakes. The percentage is the share of that row.</p>
+        <div class="matrix" id="matrix"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/static/common.js"></script>
+  <script>
+    const MODEL_COLORS = ["#22d3ee", "#8b5cf6", "#f472b6", "#fbbf24", "#34d399"];
+    let results = [];
+
+    function renderMatrix(r) {
+      const n = r.classes.length;
+      const grid = document.getElementById("matrix");
+      grid.style.gridTemplateColumns = "110px repeat(" + n + ", 1fr)";
+
+      let html = '<div class="head"></div>' + r.classes.map(function (c) {
+        return '<div class="head">' + esc(c) + "<br>predicted</div>";
+      }).join("");
+
+      r.confusion_matrix.forEach(function (row, i) {
+        const total = row.reduce(function (a, b) { return a + b; }, 0);
+        html += '<div class="head">' + esc(r.classes[i]) + "<br>true</div>";
+
+        row.forEach(function (value, j) {
+          const share = total ? value / total : 0;
+          const color = i === j ? "52,211,153" : "244,114,182";
+          const alpha = 0.08 + share * 0.75;
+          html += '<div class="cell" style="background:rgba(' + color + "," + alpha + ')">' + value +
+            "<br><small>" + (share * 100).toFixed(0) + "%</small></div>";
+        });
+      });
+
+      grid.innerHTML = html;
+    }
+
+    function renderTable() {
+      const best = {};
+      ["accuracy", "precision", "recall", "f1"].forEach(function (k) {
+        best[k] = Math.max.apply(null, results.map(function (r) { return r[k]; }));
+      });
+      const fastest = Math.min.apply(null, results.map(function (r) { return r.train_time_sec; }));
+
+      document.getElementById("rows").innerHTML = results.map(function (r, i) {
+        function cell(k) {
+          return '<td class="num' + (r[k] === best[k] ? " top" : "") + '">' + pct(r[k], 2) + "</td>";
+        }
+        return '<tr class="' + (i === 0 ? "best" : "") + '"><td>' + (i + 1) + "</td><td>" + esc(modelName(r.model)) + "</td>" +
+          cell("accuracy") + cell("precision") + cell("recall") + cell("f1") +
+          '<td class="num' + (r.train_time_sec === fastest ? " top" : "") + '">' + r.train_time_sec.toFixed(2) + " s</td></tr>";
+      }).join("");
+    }
+
+    function renderCharts() {
+      const labels = results.map(function (r) { return modelName(r.model); });
+      const metrics = [["Accuracy", "accuracy"], ["Precision", "precision"], ["Recall", "recall"], ["F1-Score", "f1"]];
+
+      let lowest = 1;
+      results.forEach(function (r) {
+        metrics.forEach(function (m) { lowest = Math.min(lowest, r[m[1]]); });
+      });
+      const floor = Math.max(0, Math.floor((lowest - 0.02) * 20) / 20);
+      document.getElementById("axisNote").textContent = "The axis starts at " + pct(floor, 0) + " so the differences are easier to see.";
+
+      new Chart(document.getElementById("scoresChart"), {
+        type: "bar",
+        data: {
+          labels: labels,
+          datasets: metrics.map(function (m, i) {
+            return {
+              label: m[0],
+              data: results.map(function (r) { return r[m[1]]; }),
+              backgroundColor: MODEL_COLORS[i],
+              borderRadius: 6
+            };
+          })
+        },
+        options: {
+          maintainAspectRatio: false,
+          scales: { y: { min: floor, max: 1, ticks: { callback: function (v) { return pct(v, 0); } } } },
+          plugins: { legend: { position: "bottom" } }
+        }
+      });
+
+      new Chart(document.getElementById("timeChart"), {
+        type: "bar",
+        data: {
+          labels: labels,
+          datasets: [{
+            data: results.map(function (r) { return Math.max(r.train_time_sec, 0.01); }),
+            backgroundColor: results.map(function (r, i) { return MODEL_COLORS[i % MODEL_COLORS.length]; }),
+            borderRadius: 8
+          }]
+        },
+        options: {
+          maintainAspectRatio: false,
+          scales: { y: { type: "logarithmic" } },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    async function load() {
+      try {
+        results = await getJSON("/api/results");
+      } catch (e) {
+        results = [];
+      }
+
+      if (!results.length) {
+        document.getElementById("empty").classList.remove("hidden");
+        return;
+      }
+
+      results.sort(function (a, b) { return b.accuracy - a.accuracy || b.f1 - a.f1; });
+      document.getElementById("content").classList.remove("hidden");
+
+      const best = results[0];
+      document.getElementById("winner").innerHTML =
+        '<div class="trophy">🏆</div><div><div class="muted small">Best model</div>' +
+        '<h2 style="margin:2px 0" class="grad-text">' + esc(modelName(best.model)) + "</h2>" +
+        "<div>" + pct(best.accuracy, 2) + " accuracy · " + pct(best.f1, 2) + " F1 · trained in " +
+        best.train_time_sec.toFixed(2) + " s</div></div>";
+
+      renderTable();
+      setupCharts();
+      renderCharts();
+
+      const select = document.getElementById("matrixModel");
+      results.forEach(function (r, i) {
+        const option = document.createElement("option");
+        option.value = i;
+        option.textContent = modelName(r.model);
+        select.appendChild(option);
+      });
+      select.addEventListener("change", function () { renderMatrix(results[select.value]); });
+      renderMatrix(results[0]);
+    }
+
+    load();
+  </script>
+</body>
+</html>

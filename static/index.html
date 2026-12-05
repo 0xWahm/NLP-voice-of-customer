@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voice of the Customer</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header id="nav"></header>
+
+  <main class="container rise">
+    <section class="hero">
+      <span class="badge">NLP Graduation Project</span>
+      <h1><span class="grad-text">Voice of the Customer</span></h1>
+      <p>AI-powered complaint analysis. Paste a customer complaint and our models sort it into the right category in a moment, so nobody has to read thousands of complaints by hand.</p>
+      <a class="btn" href="/analyzer">Try the Analyzer</a>
+      <a class="btn ghost" href="/comparison">See model results</a>
+    </section>
+
+    <section class="grid g4">
+      <div class="card stat"><div class="num grad-text" id="statRecords">-</div><div class="label">Complaints analyzed</div></div>
+      <div class="card stat"><div class="num grad-text" id="statClasses">-</div><div class="label">Categories</div></div>
+      <div class="card stat"><div class="num grad-text" id="statModels">-</div><div class="label">Models compared</div></div>
+      <div class="card stat"><div class="num grad-text" id="statBest">-</div><div class="label">Best accuracy</div></div>
+    </section>
+
+    <h2 class="section-title">What you can do</h2>
+    <section class="grid g3">
+      <a class="card" href="/analyzer">
+        <div class="icon">🔍</div>
+        <h3>Complaint Analyzer</h3>
+        <p>Type a complaint, pick a model, and get the predicted category with a confidence score.</p>
+      </a>
+      <a class="card" href="/categories">
+        <div class="icon">🗂️</div>
+        <h3>Complaint Categories</h3>
+        <p>Explore the four categories and the groups of similar complaints found by clustering.</p>
+      </a>
+      <a class="card" href="/dashboard">
+        <div class="icon">📊</div>
+        <h3>Analytics Dashboard</h3>
+        <p>See the most frequent problems and how the complaints are spread across categories.</p>
+      </a>
+      <a class="card" href="/comparison">
+        <div class="icon">🏆</div>
+        <h3>Model Comparison</h3>
+        <p>Compare accuracy, precision, recall, F1, training time and confusion matrices.</p>
+      </a>
+      <a class="card" href="/methodology">
+        <div class="icon">📚</div>
+        <h3>Dataset &amp; Methodology</h3>
+        <p>How the data was selected, cleaned and used to train and test every model.</p>
+      </a>
+    </section>
+
+    <h2 class="section-title">How it works</h2>
+    <section class="grid g3">
+      <div class="card step">
+        <div class="n">1</div>
+        <h3>Clean the text</h3>
+        <p>Lowercase, remove redactions and common words, and reduce words to their base form.</p>
+      </div>
+      <div class="card step">
+        <div class="n">2</div>
+        <h3>Turn words into numbers</h3>
+        <p>TF-IDF vectors for the classic models, and word sequences for the neural ones.</p>
+      </div>
+      <div class="card step">
+        <div class="n">3</div>
+        <h3>Classify</h3>
+        <p>The chosen model predicts one of four categories and shows how sure it is.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <script src="/static/common.js"></script>
+  <script>
+    function set(id, value) {
+      document.getElementById(id).textContent = value;
+    }
+
+    Promise.allSettled([getJSON("/api/stats"), getJSON("/api/results")]).then(function (out) {
+      const stats = out[0];
+      const results = out[1];
+
+      if (stats.status === "fulfilled") {
+        set("statRecords", stats.value.total.toLocaleString());
+        set("statClasses", stats.value.classes.length);
+      }
+
+      if (results.status === "fulfilled" && results.value.length) {
+        set("statModels", results.value.length);
+        set("statBest", pct(Math.max.apply(null, results.value.map(function (r) { return r.accuracy; }))));
+      }
+    });
+  </script>
+</body>
+</html>
